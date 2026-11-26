@@ -209,7 +209,7 @@ npm test
 
 ## Calculation notes
 
-- Planetary positions use the Astronomy Engine ephemeris and a Lahiri ayanamsha approximation.
+- Planetary positions, lunar positions, houses, nodes, sunrise, and sunset use the [`@swisseph/node`](https://www.npmjs.com/package/@swisseph/node) Swiss Ephemeris library for high-precision calculations and better results. The sidereal calculations use the Lahiri ayanamsha.
 - D1 and D9 sign houses use the whole-sign system. D1 planetary positions also include Sripati house placements.
 - Rahu and Ketu are calculated from the mean lunar node.
 - Vimshottari periods use 365.2425-day years; displayed dates are approximate.
