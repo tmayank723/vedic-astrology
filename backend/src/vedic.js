@@ -1,7 +1,22 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const Astronomy = require('astronomy-engine');
+const {
+  CalendarType,
+  CalculationFlag,
+  HouseSystem,
+  LunarPoint,
+  Planet,
+  RiseTransitFlag,
+  SiderealMode,
+  calculateHouses,
+  calculatePosition,
+  calculateRiseTransitSet,
+  dateToJulianDay,
+  setSiderealMode
+} = require('@swisseph/node');
+
+setSiderealMode(SiderealMode.Lahiri);
 
 const SIGNS = [
   'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo',
@@ -48,13 +63,13 @@ const VIMSHOTTARI_LORDS = [
 ];
 
 const PLANETS = [
-  ['Sun', Astronomy.Body.Sun],
-  ['Moon', Astronomy.Body.Moon],
-  ['Mars', Astronomy.Body.Mars],
-  ['Mercury', Astronomy.Body.Mercury],
-  ['Jupiter', Astronomy.Body.Jupiter],
-  ['Venus', Astronomy.Body.Venus],
-  ['Saturn', Astronomy.Body.Saturn]
+  ['Sun', Planet.Sun],
+  ['Moon', Planet.Moon],
+  ['Mars', Planet.Mars],
+  ['Mercury', Planet.Mercury],
+  ['Jupiter', Planet.Jupiter],
+  ['Venus', Planet.Venus],
+  ['Saturn', Planet.Saturn]
 ];
 
 const WEEKDAYS = [
@@ -69,12 +84,6 @@ const DAY_MILLISECONDS = 86_400_000;
 
 function normalizeDegrees(degrees) {
   return ((degrees % 360) + 360) % 360;
-}
-
-function lahiriAyanamsha(date) {
-  const julianYear = date.getUTCFullYear() + (date.getUTCMonth() + 0.5) / 12;
-  const centuries = (julianYear - 2000) / 100;
-  return 23.853055 + 1.3969713 * centuries + 0.0003086 * centuries ** 2;
 }
 
 function localDateTimeToUtc(dateString, timeString, offsetMinutes) {
@@ -100,22 +109,30 @@ function formatLocalDate(date, offsetMinutes) {
   return `${localDate.getUTCFullYear()}-${String(localDate.getUTCMonth() + 1).padStart(2, '0')}-${String(localDate.getUTCDate()).padStart(2, '0')}`;
 }
 
-function getTropicalLongitude(body, date) {
-  const vector = Astronomy.GeoVector(body, date, true);
-  return normalizeDegrees(Astronomy.Ecliptic(
-    Astronomy.RotateVector(Astronomy.Rotation_EQJ_ECT(date), vector)
-  ).elon);
+function dateToJulianUt(date) {
+  return dateToJulianDay(date, CalendarType.Gregorian);
+}
+
+function getSiderealPosition(body, date) {
+  const result = calculatePosition(
+    dateToJulianUt(date),
+    body,
+    CalculationFlag.SwissEphemeris
+      | CalculationFlag.Sidereal
+      | CalculationFlag.Speed
+  );
+  return {
+    longitude: normalizeDegrees(result.longitude),
+    speed: result.longitudeSpeed
+  };
 }
 
 function getSiderealLongitude(body, date) {
-  const tropicalLongitude = body === Astronomy.Body.Moon
-    ? Astronomy.EclipticGeoMoon(date).lon
-    : getTropicalLongitude(body, date);
-  return normalizeDegrees(tropicalLongitude - lahiriAyanamsha(date));
+  return getSiderealPosition(body, date).longitude;
 }
 
 function getLunarPlacement(date) {
-  const longitude = getSiderealLongitude(Astronomy.Body.Moon, date);
+  const longitude = getSiderealLongitude(Planet.Moon, date);
   const nakshatra = getNakshatraDetails(longitude);
   return {
     longitude,
@@ -136,35 +153,25 @@ function getNakshatraDetails(longitude) {
 }
 
 function getMeanNodeLongitude(date) {
-  const julianDate = 2440587.5 + date.getTime() / 86_400_000;
-  const centuries = (julianDate - 2451545) / 36525;
-  const tropicalNode = 125.04452
-    - 1934.136261 * centuries
-    + 0.0020708 * centuries ** 2
-    + centuries ** 3 / 450000;
-  return normalizeDegrees(tropicalNode - lahiriAyanamsha(date));
+  return getSiderealLongitude(LunarPoint.MeanNode, date);
 }
 
 function getAscendantLongitude(date, latitude, longitude) {
-  const radians = Math.PI / 180;
-  const localSiderealAngle = normalizeDegrees(Astronomy.SiderealTime(date) * 15 + longitude) * radians;
-  const latitudeRadians = latitude * radians;
-  const obliquity = 23.4392911 * radians;
-  const x = Math.sin(latitudeRadians) * Math.sin(obliquity)
-    + Math.cos(latitudeRadians) * Math.cos(obliquity) * Math.sin(localSiderealAngle);
-  const y = -Math.cos(latitudeRadians) * Math.cos(localSiderealAngle);
-  const tropicalLongitude = normalizeDegrees(Math.atan2(y, x) / radians + 180);
-  return normalizeDegrees(tropicalLongitude - lahiriAyanamsha(date));
+  return calculateHouses(
+    dateToJulianUt(date),
+    latitude,
+    longitude,
+    HouseSystem.Placidus
+  ).ascendant;
 }
 
-function getMidheavenLongitude(date, longitude) {
-  const radians = Math.PI / 180;
-  const localSiderealAngle = normalizeDegrees(Astronomy.SiderealTime(date) * 15 + longitude) * radians;
-  const obliquity = 23.4392911 * radians;
-  const tropicalLongitude = normalizeDegrees(
-    Math.atan2(Math.cos(obliquity) * Math.sin(localSiderealAngle), Math.cos(localSiderealAngle)) / radians
-  );
-  return normalizeDegrees(tropicalLongitude - lahiriAyanamsha(date));
+function getMidheavenLongitude(date, latitude, longitude) {
+  return calculateHouses(
+    dateToJulianUt(date),
+    latitude,
+    longitude,
+    HouseSystem.Placidus
+  ).mc;
 }
 
 function getNavamsaPosition(longitude) {
@@ -221,11 +228,8 @@ function getSripatiHouse(planetLongitude, ascendantLongitude, midheavenLongitude
 }
 
 function getMotionStatus(body, date) {
-  if (body === Astronomy.Body.Sun || body === Astronomy.Body.Moon) return 'Direct';
-  const before = getSiderealLongitude(body, new Date(date.getTime() - DAY_MILLISECONDS));
-  const after = getSiderealLongitude(body, new Date(date.getTime() + DAY_MILLISECONDS));
-  const dailyMotion = normalizeDegrees(after - before + 180) - 180;
-  return dailyMotion < 0 ? 'Retrograde' : 'Direct';
+  if (body === Planet.Sun || body === Planet.Moon) return 'Direct';
+  return getSiderealPosition(body, date).speed < 0 ? 'Retrograde' : 'Direct';
 }
 
 function createPlanetPlacement(name, longitude, ascendantSignIndex, sripatiHouse, status) {
@@ -258,7 +262,11 @@ export function createKundli(input) {
   const birthDate = localDateTimeToUtc(input.birthDate, input.birthTime, input.utcOffsetMinutes);
   const ascendantLongitude = getAscendantLongitude(birthDate, input.latitude, input.longitude);
   const ascendantSignIndex = Math.floor(ascendantLongitude / 30);
-  const midheavenLongitude = getMidheavenLongitude(birthDate, input.longitude);
+  const midheavenLongitude = getMidheavenLongitude(
+    birthDate,
+    input.latitude,
+    input.longitude
+  );
   const moon = getLunarPlacement(birthDate);
   const rahuLongitude = getMeanNodeLongitude(birthDate);
   const planets = PLANETS.map(([name, body]) => (
@@ -358,23 +366,44 @@ function getKarana(sunLongitude, moonLongitude) {
 
 export function createPanchang(input) {
   const dayStart = localDateToUtc(input.date, input.utcOffsetMinutes);
-  const observer = new Astronomy.Observer(input.latitude, input.longitude, 0);
-  const sunrise = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, 1, dayStart, 1);
-  if (!sunrise) {
+  const startJulianDay = dateToJulianUt(dayStart);
+  const flags = CalculationFlag.SwissEphemeris | CalculationFlag.Speed;
+  const sunriseResult = calculateRiseTransitSet(
+    startJulianDay,
+    Planet.Sun,
+    RiseTransitFlag.Rise,
+    input.longitude,
+    input.latitude,
+    0,
+    flags
+  );
+  if (!sunriseResult || !Number.isFinite(sunriseResult.time)) {
     const error = new Error('A sunrise could not be calculated for that location and date.');
     error.status = 422;
     throw error;
   }
-  const sunset = Astronomy.SearchRiseSet(Astronomy.Body.Sun, observer, -1, sunrise.date, 1);
-  const sunLongitude = getSiderealLongitude(Astronomy.Body.Sun, sunrise.date);
-  const moon = getLunarPlacement(sunrise.date);
+  const sunriseDate = new Date((sunriseResult.time - 2440587.5) * 86_400_000);
+  const sunsetResult = calculateRiseTransitSet(
+    sunriseResult.time,
+    Planet.Sun,
+    RiseTransitFlag.Set,
+    input.longitude,
+    input.latitude,
+    0,
+    flags
+  );
+  const sunsetDate = Number.isFinite(sunsetResult?.time)
+    ? new Date((sunsetResult.time - 2440587.5) * 86_400_000)
+    : null;
+  const sunLongitude = getSiderealLongitude(Planet.Sun, sunriseDate);
+  const moon = getLunarPlacement(sunriseDate);
   const yogaIndex = Math.floor(normalizeDegrees(sunLongitude + moon.longitude) / NAKSHATRA_WIDTH);
 
   return {
     date: input.date,
     location: input.location,
-    sunrise: formatLocalTime(sunrise.date, input.utcOffsetMinutes),
-    sunset: sunset ? formatLocalTime(sunset.date, input.utcOffsetMinutes) : null,
+    sunrise: formatLocalTime(sunriseDate, input.utcOffsetMinutes),
+    sunset: sunsetDate ? formatLocalTime(sunsetDate, input.utcOffsetMinutes) : null,
     vara: WEEKDAYS[new Date(`${input.date}T12:00:00Z`).getUTCDay()],
     tithi: getTithi(sunLongitude, moon.longitude),
     nakshatra: {

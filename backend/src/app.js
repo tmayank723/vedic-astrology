@@ -9,7 +9,7 @@ const app = express();
 const allowedOrigins = [
   process.env.CLIENT_ORIGIN,
   'http://localhost:5173',
-  'https://vedic-astrology-6cms.vercel.app/api'
+  'https://vedic-astrology-6cms.vercel.app'
 ].filter(Boolean);
 
 app.use(helmet());
