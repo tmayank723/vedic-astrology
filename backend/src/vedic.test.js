@@ -108,9 +108,26 @@ test('calculation API accepts Google coordinates and returns each result shape',
   assert.equal(panchangResponse.status, 200);
   assert.ok((await panchangResponse.json()).panchang.tithi.name);
 
+  const dashaPreflightResponse = await fetch(`${baseUrl}/vimshottari`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://vedic-astrology-6cms.vercel.app',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type'
+    }
+  });
+  assert.equal(dashaPreflightResponse.status, 204);
+  assert.equal(
+    dashaPreflightResponse.headers.get('access-control-allow-origin'),
+    'https://vedic-astrology-6cms.vercel.app'
+  );
+
   const dashaResponse = await fetch(`${baseUrl}/vimshottari`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Origin: 'https://vedic-astrology-6cms.vercel.app'
+    },
     body: JSON.stringify({
       birthDate: birthDetails.birthDate,
       birthTime: birthDetails.birthTime,
@@ -118,6 +135,10 @@ test('calculation API accepts Google coordinates and returns each result shape',
     })
   });
   assert.equal(dashaResponse.status, 200);
+  assert.equal(
+    dashaResponse.headers.get('access-control-allow-origin'),
+    'https://vedic-astrology-6cms.vercel.app'
+  );
   assert.ok((await dashaResponse.json()).vimshottari.nakshatra);
 
   const invalidLocationResponse = await fetch(`${baseUrl}/panchang`, {
