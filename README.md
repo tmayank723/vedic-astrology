@@ -117,6 +117,14 @@ Start the API in production from `backend/`:
 npm start
 ```
 
+### Deploy the backend to Vercel
+
+Create a separate Vercel project for the API and set its **Root Directory** to
+`backend`. The backend is configured as an ES module and exposes the Express
+app through `backend/api/index.js`; `backend/vercel.json` routes API requests
+to that serverless function. Add `CLIENT_ORIGIN` in the Vercel project
+environment variables, set to the deployed frontend's origin.
+
 Set `PORT` and `CLIENT_ORIGIN` to match the deployment environment. Set `VITE_API_URL` to the deployed API base URL before building the frontend.
 
 ## API
